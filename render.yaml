@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: playlist-zip-converter
+    runtime: docker
+    plan: free
+    healthCheckPath: /health

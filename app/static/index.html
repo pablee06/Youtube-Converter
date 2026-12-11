@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playlist ZIP Converter</title>
+<style>
+:root{color-scheme:dark;--bg:#090b12;--panel:#121725;--muted:#929db2;--line:#28324a;--accent:#8b5cf6;--cyan:#22d3ee}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 18% 0%,#211744 0,transparent 42%),var(--bg);color:#f5f7ff;font:15px/1.5 Inter,system-ui,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(850px,calc(100% - 32px));margin:54px auto}.brand{display:flex;align-items:center;gap:12px;margin-bottom:38px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,#8b5cf6,#22d3ee);display:grid;place-items:center;font-size:23px;font-weight:900;color:#080b13}.eyebrow{color:#a78bfa;text-transform:uppercase;letter-spacing:.16em;font-size:11px;font-weight:800}.brand h1{font-size:19px;margin:0}.hero h2{font-size:clamp(34px,6vw,54px);line-height:1.02;letter-spacing:-.05em;margin:0 0 15px}.hero p{color:var(--muted);max-width:640px;margin:0 0 30px}.panel{background:linear-gradient(180deg,#151c2d,#101522);border:1px solid var(--line);border-radius:23px;padding:26px;box-shadow:0 24px 70px #0007}.label{font-size:13px;font-weight:750;margin-bottom:10px;display:block}.inputrow{display:flex;gap:10px;background:#0b1020;border:1px solid #35415c;border-radius:14px;padding:7px}.inputrow:focus-within{border-color:#9b83ff;box-shadow:0 0 0 3px #8b5cf622}input{min-width:0;flex:1;background:transparent;border:0;outline:0;color:white;padding:10px;font:inherit}input::placeholder{color:#69758c}button{border:0;border-radius:11px;padding:13px 17px;font-weight:800;font-size:14px;cursor:pointer;background:linear-gradient(100deg,#8b5cf6,#655cf6);color:white;white-space:nowrap;box-shadow:0 8px 26px #6d5dfc44}button:disabled{opacity:.45;cursor:wait}.hint{font-size:12px;color:var(--muted);margin:10px 2px 0}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:22px}.feature{border:1px solid var(--line);border-radius:13px;background:#0d1322;padding:13px}.feature b{display:block;font-size:13px}.feature span{font-size:11px;color:var(--muted)}.status{margin-top:20px;min-height:22px;font-size:13px;color:#c5cde0}.progress{height:6px;border-radius:99px;background:#283047;overflow:hidden;display:none;margin-top:10px}.bar{height:100%;width:35%;background:linear-gradient(90deg,#8b5cf6,#22d3ee);animation:move 1.2s ease-in-out infinite alternate}@keyframes move{from{transform:translateX(-20%)}to{transform:translateX(190%)}}.notice{margin-top:22px;padding:14px 16px;border:1px solid #55462b;background:#211b12;color:#d9c59e;border-radius:12px;font-size:12px}.foot{color:#657087;font-size:12px;text-align:center;margin:20px}
+@media(max-width:620px){main{margin:28px auto}.panel{padding:18px}.inputrow{display:grid}.inputrow button{width:100%}.features{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<header class="brand"><div class="logo">♫</div><div><div class="eyebrow">Audio tools · no API key</div><h1>PLAYLIST ZIP CONVERTER</h1></div></header>
+<section class="hero"><h2>Deine Playlist.<br><span style="color:#a78bfa">Eine einzige ZIP.</span></h2><p>YouTube-Video oder Playlist-Link einfügen. Der Server verarbeitet die verfügbaren Titel und bündelt die MP3-Dateien in einem einzigen Archiv.</p></section>
+<section class="panel">
+<label class="label" for="url">YouTube-Link</label>
+<div class="inputrow"><input id="url" type="url" placeholder="https://www.youtube.com/playlist?list=..." autocomplete="url"><button id="go">MP3s erstellen & ZIP laden</button></div>
+<div class="hint">Unterstützt Video- und Playlist-Links. Bei Playlists werden die Titel der Reihe nach verarbeitet.</div>
+<div class="features">
+<div class="feature"><b>⇄ Nacheinander</b><span>Ein Titel nach dem anderen</span></div>
+<div class="feature"><b>♫ MP3</b><span>Hohe Audioqualität</span></div>
+<div class="feature"><b>▣ Eine ZIP</b><span>Ein Download für alles</span></div>
+</div>
+<div id="progress" class="progress"><div class="bar"></div></div><div id="status" class="status"></div>
+<div class="notice"><b>Bitte beachten:</b> Nutze den Dienst nur für Videos und Audios, die du selbst erstellt hast, für die du eine ausdrückliche Download-Erlaubnis hast oder die anderweitig rechtmäßig heruntergeladen werden dürfen. Verfügbarkeit kann außerdem durch YouTube-Einschränkungen, Altersbeschränkungen oder private Playlists begrenzt sein.</div>
+</section>
+<div class="foot">Keine API-Schlüssel · MP3 · Sammel-ZIP</div>
+</main>
+<script>
+const url=document.querySelector('#url'),go=document.querySelector('#go'),status=document.querySelector('#status'),progress=document.querySelector('#progress');
+async function convert(){const value=url.value.trim();if(!value){status.textContent='Bitte zuerst einen YouTube-Link einfügen.';return}
+go.disabled=true;progress.style.display='block';status.textContent='Link wird geprüft. Playlist wird verarbeitet; das kann je nach Länge dauern …';
+try{const data=new FormData();data.append('url',value);const response=await fetch('/convert-youtube',{method:'POST',body:data});
+if(!response.ok){const err=await response.json().catch(()=>({detail:'Unbekannter Fehler'}));throw new Error(err.detail||'Verarbeitung fehlgeschlagen')}
+status.textContent='ZIP wird heruntergeladen …';const blob=await response.blob();const href=URL.createObjectURL(blob);const a=document.createElement('a');a.href=href;a.download='playlist-mp3.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);status.textContent='Fertig. Deine ZIP-Datei wurde erstellt.'}
+catch(e){status.textContent='Fehler: '+e.message}finally{go.disabled=false;progress.style.display='none'}}
+go.addEventListener('click',convert);url.addEventListener('keydown',e=>{if(e.key==='Enter')convert()});
+</script></body></html>

@@ -1,25 +1,27 @@
 # Playlist ZIP Converter
 
-YouTube-Video- oder Playlist-URL eingeben, Audio mit yt-dlp/FFmpeg in MP3 umwandeln und alle erfolgreich verarbeiteten Titel als eine ZIP-Datei laden.
+FastAPI-Backend mit GitHub-Pages-Frontend. YouTube-Videos und Playlists werden mit yt-dlp in MP3 umgewandelt und als ZIP bereitgestellt.
 
-## Optionale Cookie-Datei
+## Neu: automatische YouTube-Unterstützung ohne Cookie-Upload
 
-Wenn YouTube eine Anmeldung bzw. Bot-Prüfung verlangt, kann im Webformular optional eine von yt-dlp unterstützte `cookies.txt` im Netscape-Format hochgeladen werden. Die Datei wird pro Auftrag in einem temporären Verzeichnis abgelegt, mit Dateirechten `0600` geschützt und direkt nach Ende von yt-dlp gelöscht. Sie wird weder in die ZIP aufgenommen noch dauerhaft gespeichert oder absichtlich protokolliert. Bei Fehlern wird das gesamte Auftragsverzeichnis entfernt.
+- yt-dlp wird bei jedem Docker-Build auf eine aktuelle Version aktualisiert.
+- Deno wird als JavaScript-Laufzeit für yt-dlp installiert.
+- Der offizielle `bgutil-ytdlp-pot-provider` (Version 2.0.2) wird als lokaler Dienst im selben Container gestartet.
+- Das passende yt-dlp-Plugin wird in derselben Python-Umgebung installiert.
+- Das Frontend enthält kein Cookie-Upload-Feld mehr.
+- Playlist-Einträge, die nicht verfügbar sind, werden übersprungen. Erfolgreiche MP3-Dateien kommen gemeinsam in eine ZIP. Bei Teilerfolgen wird ein `verarbeitungsbericht.txt` beigefügt.
 
-**Sicherheit:** Eine Cookie-Datei kann den Zugriff auf dein YouTube-Konto ermöglichen. Nur selbst exportierte Cookies verwenden, niemals öffentlich teilen und nach Möglichkeit nach der Verwendung die YouTube-Sitzung abmelden bzw. Cookies widerrufen. Cookies umgehen keine Rechtebeschränkungen und garantieren nicht, dass YouTube Render-Zugriffe zulässt.
+## Deployment auf Render
 
-## Voraussetzungen
-- Python 3.11+
-- FFmpeg
-- yt-dlp (wird über `requirements.txt` installiert)
+1. Den Inhalt dieses ZIPs in das Repository `pablee06/Youtube-Converter` übernehmen.
+2. Auf Render einen neuen Docker-Deploy auslösen (oder den automatischen Deploy nach dem Git-Push abwarten).
+3. Nach erfolgreichem Deploy `https://youtube-converter-esuu.onrender.com/health` öffnen. Die Antwort muss `status: ok` und `po_token_provider: ready` enthalten.
+4. Die GitHub-Pages-Webseite kann unverändert auf denselben Backend-Endpunkt zeigen.
 
-## Lokal starten
-1. FFmpeg installieren und `ffmpeg` im PATH verfügbar machen.
-2. Virtuelle Umgebung erstellen und Abhängigkeiten installieren: `pip install -r requirements.txt`
-3. `uvicorn app.main:app --reload` starten.
-4. `http://127.0.0.1:8000` öffnen.
+## Wichtige Einschränkung
 
-## Cloud
-Docker-fähigen Webdienst mit dem enthaltenen Dockerfile deployen. `render.yaml` ist eine mögliche Startkonfiguration. Kostenlose Webdienste können schlafen gehen, begrenzte Laufzeit/CPU/RAM haben und sind für große Playlists möglicherweise ungeeignet.
+Ein PO-Token hilft bei YouTubes Proof-of-Origin-Prüfungen, garantiert aber nicht, dass YouTube eine Anfrage akzeptiert. Insbesondere IP-basierte Sperren von Rechenzentrums-Servern können weiterhin zu `Sign in to confirm you're not a bot` führen. Der Token-Provider hebt solche IP-Sperren nicht auf.
 
-Nur Inhalte verarbeiten, für die du die erforderlichen Rechte bzw. eine Download-Erlaubnis hast und beachte die Nutzungsbedingungen der Plattform. Es gibt keinen API-Key und keine Google-Cloud-Abhängigkeit.
+## Rechtmäßige Nutzung
+
+Nur Inhalte herunterladen, für die eine entsprechende Berechtigung besteht. YouTube-Verfügbarkeit, Altersbeschränkungen, private Playlists und regionale Sperren können die Verarbeitung einschränken.

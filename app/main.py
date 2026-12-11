@@ -1,13 +1,12 @@
 from pathlib import Path
 from uuid import uuid4
-import os
-import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
+from urllib.request import urlopen
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,7 +15,6 @@ from starlette.background import BackgroundTask
 BASE = Path(__file__).resolve().parent
 WORK = Path(tempfile.gettempdir()) / "playlist-zip-converter"
 WORK.mkdir(parents=True, exist_ok=True)
-MAX_COOKIE_BYTES = 2 * 1024 * 1024
 
 app = FastAPI(title="Playlist ZIP Converter")
 app.add_middleware(
@@ -28,11 +26,18 @@ app.add_middleware(
 )
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
-YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}
+YOUTUBE_HOSTS = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "music.youtube.com",
+}
 
 
 def valid_youtube_url(url: str) -> bool:
     from urllib.parse import urlparse
+
     try:
         parsed = urlparse(url.strip())
         host = (parsed.hostname or "").lower()
@@ -52,90 +57,108 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    try:
+        with urlopen("http://127.0.0.1:4416/ping", timeout=1) as response:
+            provider = response.read(512).decode("utf-8", errors="replace")
+        return {"status": "ok", "po_token_provider": "ready", "provider": provider}
+    except Exception:
+        raise HTTPException(503, "PO-token provider is not ready.")
 
 
 @app.post("/convert-youtube")
-async def convert_youtube(
-    url: str = Form(...),
-    cookies: UploadFile | None = File(default=None),
-):
+def convert_youtube(url: str = Form(...)):
     url = url.strip()
     if not valid_youtube_url(url):
-        raise HTTPException(400, "Bitte einen gültigen YouTube-Video- oder Playlist-Link eingeben.")
+        raise HTTPException(
+            400, "Bitte einen gültigen YouTube-Video- oder Playlist-Link eingeben."
+        )
 
     job = WORK / str(uuid4())
     output = job / "audio"
     output.mkdir(parents=True)
-    cookie_path = None
+
+    command = [
+        "yt-dlp",
+        "--ignore-errors",
+        "--no-abort-on-error",
+        "--no-warnings",
+        "--yes-playlist",
+        "--extract-audio",
+        "--audio-format", "mp3",
+        "--audio-quality", "0",
+        "--embed-metadata",
+        "--restrict-filenames",
+        "--force-ipv4",
+        "--socket-timeout", "30",
+        "--retries", "3",
+        "--fragment-retries", "3",
+        "--extractor-retries", "3",
+        "--retry-sleep", "http:1:3",
+        "--js-runtimes", "deno",
+        "--remote-components", "ejs:github",
+        "--extractor-args", "youtube:player-client=mweb,tv,web_safari",
+        "--output", str(output / "%(playlist_index)03d - %(title).180B.%(ext)s"),
+        url,
+    ]
 
     try:
-        command = [
-            "yt-dlp",
-            "--ignore-errors",
-            "--no-warnings",
-            "--yes-playlist",
-            "--extract-audio",
-            "--audio-format", "mp3",
-            "--audio-quality", "0",
-            "--embed-metadata",
-            "--output", str(output / "%(playlist_index)03d - %(title).180B.%(ext)s"),
-            "--restrict-filenames",
-        ]
-
-        if cookies is not None and cookies.filename:
-            if not cookies.filename.lower().endswith(".txt"):
-                raise HTTPException(400, "Die Cookie-Datei muss eine .txt-Datei im Netscape-Format sein.")
-            content = await cookies.read(MAX_COOKIE_BYTES + 1)
-            if len(content) > MAX_COOKIE_BYTES:
-                raise HTTPException(413, "Die Cookie-Datei ist zu groß (maximal 2 MB).")
-            if b"Netscape HTTP Cookie File" not in content[:4096] and b"HTTP Cookie File" not in content[:4096]:
-                raise HTTPException(400, "Ungültiges Cookie-Format. Erwartet wird das Netscape-Format von yt-dlp.")
-            cookie_path = job / "cookies.txt"
-            cookie_path.write_bytes(content)
-            try:
-                os.chmod(cookie_path, 0o600)
-            except OSError:
-                pass
-            command += ["--cookies", str(cookie_path)]
-
-        command.append(url)
         try:
-            result = subprocess.run(command, capture_output=True, text=True, timeout=3600)
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=3600,
+            )
         except FileNotFoundError:
-            raise HTTPException(500, "yt-dlp oder FFmpeg ist auf dem Server nicht installiert.")
+            raise HTTPException(
+                500, "yt-dlp, Deno oder FFmpeg ist auf dem Server nicht installiert."
+            )
         except subprocess.TimeoutExpired:
-            raise HTTPException(504, "Die Verarbeitung hat das Zeitlimit überschritten.")
-        finally:
-            # Die Zugangsdaten werden unmittelbar nach yt-dlp entfernt, nicht in der ZIP gespeichert.
-            if cookie_path is not None:
-                cookie_path.unlink(missing_ok=True)
+            raise HTTPException(
+                504, "Die Verarbeitung hat das Zeitlimit von 60 Minuten überschritten."
+            )
 
         mp3_files = sorted(output.glob("*.mp3"))
+        combined_output = "\n".join(
+            part for part in (result.stdout, result.stderr) if part
+        )
+        error_lines = [
+            line.strip()[:400]
+            for line in combined_output.splitlines()
+            if "ERROR:" in line or "WARNING:" in line
+        ]
+
         if not mp3_files:
-            detail = (result.stderr or result.stdout or "Keine Audiodatei erstellt.")[-1400:]
-            raise HTTPException(422, "Keine MP3-Dateien erstellt. Details: " + detail)
+            detail = combined_output[-1400:] or "Keine Audiodatei erstellt."
+            if "Sign in to confirm" in detail or "not a bot" in detail.lower():
+                detail += (
+                    "\n\nHinweis: Der automatische PO-Token-Provider ist aktiv, "
+                    "aber YouTube kann zusätzlich die Server-IP blockieren. "
+                    "Ein PO-Token kann eine IP-Sperre nicht aufheben."
+                )
+            raise HTTPException(
+                422, "Keine MP3-Dateien erstellt. Details: " + detail
+            )
 
         zip_path = job / "playlist-mp3.zip"
-        error_lines = []
-        for line in (result.stderr or "").splitlines():
-            if "ERROR:" in line or "WARNING:" in line:
-                # Cookie-Dateiinhalte werden nicht protokolliert oder in den Bericht übernommen.
-                error_lines.append(line[:400])
-
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
             for path in mp3_files:
                 archive.write(path, arcname=path.name)
+
             if error_lines or result.returncode != 0:
                 report = [
                     "YouTube-Converter: Verarbeitungsbericht",
                     f"Erfolgreich erstellte MP3-Dateien: {len(mp3_files)}",
-                    "Einzelne Einträge konnten möglicherweise nicht verarbeitet werden.",
+                    "Nicht verfügbare oder eingeschränkte Einträge wurden übersprungen.",
                     "",
                     "Meldungen von yt-dlp:",
-                    *(error_lines[:40] or ["yt-dlp hat einen Fehlercode zurückgegeben, aber keine Details ausgegeben."]),
+                    *(error_lines[:60] or [
+                        "yt-dlp hat einen Fehlercode zurückgegeben, aber keine Details ausgegeben."
+                    ]),
                 ]
-                archive.writestr("verarbeitungsbericht.txt", "\n".join(report))
+                archive.writestr(
+                    "verarbeitungsbericht.txt", "\n".join(report)
+                )
 
         return FileResponse(
             zip_path,
@@ -148,4 +171,6 @@ async def convert_youtube(
         raise
     except Exception:
         remove_job(job)
-        raise HTTPException(500, "Interner Fehler bei der Verarbeitung. Bitte später erneut versuchen.")
+        raise HTTPException(
+            500, "Interner Fehler bei der Verarbeitung. Bitte später erneut versuchen."
+        )

@@ -3,6 +3,7 @@ from uuid import uuid4
 import re, shutil, subprocess, tempfile, zipfile
 
 from fastapi import FastAPI, Form, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -11,6 +12,15 @@ WORK = Path(tempfile.gettempdir()) / "playlist-zip-converter"
 WORK.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="Playlist ZIP Converter")
+
+# Erlaubt der GitHub-Pages-Webseite, das Render-Backend aufzurufen.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
 YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com"}
